@@ -1,0 +1,70 @@
+//+------------------------------------------------------------------+
+//|                                        SkieLabs Risk Manager.mqh |
+//|                                        Copyright 2026, SkieLabs  |
+//|                                             https://skielabs.io  |
+//+------------------------------------------------------------------+
+#property copyright "SkieLabs"
+#property link      "https://skielabs.io"
+#property version   "1.00"
+#property strict
+
+/*
+   CSkieRisk Class
+   Institutional-grade risk management for MT5.
+   Calculates position size based on balance risk and volatility.
+*/
+
+class CSkieRisk {
+private:
+    double   m_max_risk_per_trade; 
+    double   m_min_lot;
+    double   m_max_lot;
+    double   m_lot_step;
+    string   m_symbol;
+
+public:
+    //--- Constructor
+    CSkieRisk(double max_risk = 1.0) : m_max_risk_per_trade(max_risk) {
+        m_symbol   = _Symbol;
+        m_min_lot  = SymbolInfoDouble(m_symbol, SYMBOL_VOLUME_MIN);
+        m_max_lot  = SymbolInfoDouble(m_symbol, SYMBOL_VOLUME_MAX);
+        m_lot_step = SymbolInfoDouble(m_symbol, SYMBOL_VOLUME_STEP);
+    }
+
+    //--- Main function to calculate Lot Size
+    double CalculateLot(double stopLossPoints) {
+        if(stopLossPoints <= 0) return m_min_lot;
+
+        double balance   = AccountInfoDouble(ACCOUNT_BALANCE);
+        double tickValue = SymbolInfoDouble(m_symbol, SYMBOL_TRADE_TICK_VALUE);
+        double tickSize  = SymbolInfoDouble(m_symbol, SYMBOL_TRADE_TICK_SIZE);
+        double point     = SymbolInfoDouble(m_symbol, SYMBOL_POINT);
+
+        // Safety check to prevent division by zero
+        if(tickSize == 0 || point == 0 || tickValue == 0) return m_min_lot;
+
+        // Institutional Risk Logic: Amount to risk in currency
+        double riskAmount = balance * (m_max_risk_per_trade / 100.0);
+
+        // Formula: Lot = RiskAmount / (SL_in_points * Value_per_point)
+        // Value_per_point = tickValue / (tickSize / point)
+        double pointsValue = tickValue / (tickSize / point);
+        double lotSize     = riskAmount / (stopLossPoints * pointsValue);
+
+        return ValidateLot(lotSize);
+    }
+
+private:
+    //--- Ensures the lot size follows broker rules
+    double ValidateLot(double lot) {
+        // Use MathFloor and lot_step for precise broker compliance
+        double validated = MathFloor(lot / m_lot_step) * m_lot_step;
+        
+        if(validated < m_min_lot) return m_min_lot;
+        if(validated > m_max_lot) return m_max_lot;
+        
+        // Final normalization to avoid floating point errors
+        int digits = (int)MathAbs(MathLog10(m_lot_step));
+        return NormalizeDouble(validated, digits);
+    }
+};
